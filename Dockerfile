@@ -1,44 +1,35 @@
-# Recipe Manager v2.0 - Production Docker Image
-# Using uv base image for faster dependency resolution
+# Recipe Manager v2.0 - Production Docker Image (Docker Hardened Images)
 
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+FROM dhi.io/python:3.12-dev AS builder
 
-# Set environment variables
+COPY --from=dhi.io/uv:0 /usr/local/bin/uv /usr/local/bin/uvx /usr/local/bin/
+
 ENV UV_COMPILE_BYTECODE=1 \
-    RECIPES_DIR=/app/recipes \
-    HOST=0.0.0.0 \
-    PORT=8000
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never
 
-# Set working directory
 WORKDIR /app
 
-# Copy dependency files
 COPY pyproject.toml uv.lock ./
-
-# Install Python dependencies using uv
 RUN uv sync --locked --no-install-project --no-dev
 
-# Copy application code
 COPY . .
+RUN mkdir -p /app/recipes
 
-# Create non-root user for security
-RUN groupadd -r recipes && useradd -m -r -g recipes recipes
+FROM dhi.io/python:3.12
 
-# Create recipes directory and set permissions
-RUN mkdir -p /app/recipes && \
-    chown -R recipes:recipes /app
+ENV RECIPES_DIR=/app/recipes \
+    HOST=0.0.0.0 \
+    PORT=8000 \
+    PATH="/app/.venv/bin:$PATH"
 
-# Switch to non-root user
-USER recipes
+WORKDIR /app
 
-# Expose port
+COPY --from=builder --chown=65532:65532 /app /app
+
 EXPOSE 8000
 
-ENV PATH="/app/.venv/bin:$PATH"
-
-# Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
 
-# Start command
 CMD ["python", "main.py"]
